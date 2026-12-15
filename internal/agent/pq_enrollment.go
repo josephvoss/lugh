@@ -422,9 +422,9 @@ func possibleNativeSigningLayout(yk runtimeToken) (bool, error) {
 // Without a manifest, a seed object must not be silently exposed as a legacy
 // classical identity. Inspect all supported PIV data slots.
 func hasUntrackedCardPQSeed(yk runtimeToken) (bool, error) {
-	oldFirmware := firmwareBefore53(yk.Version())
+	staging := needsObjectStaging(yk.Version())
 	for _, slot := range pivIdentitySlots() {
-		if oldFirmware {
+		if staging {
 			// Staging can remove the certificate, and generation can invalidate
 			// the old seed binding. Structural ownership still proves that a
 			// missing enrollment is inconsistent; it does NOT make this seed a
@@ -467,7 +467,8 @@ func ownsCardPQSeed(yk runtimeToken, slot piv.Slot) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if _, canAttest := yk.(attestationSource); firmwareBefore53(yk.Version()) && supportsSlotAttestation(yk.Version()) && canAttest {
+	if _, canAttest := yk.(attestationSource); canAttest &&
+		!supportsKeyInfo(yk) && supportsSlotAttestation(yk.Version()) {
 		// Stored certificates may be absent or stale during setup. Only the
 		// attested live key can establish a usable current binding here.
 		serial, err := yk.Serial()
@@ -540,7 +541,7 @@ func resolveRuntimeSlots(yk runtimeToken, cfg parsedConfig) ([]slotConfig, error
 		if err != nil && !errors.Is(err, piv.ErrNotFound) {
 			return nil, err
 		}
-		if pins == nil && firmwareBefore53(yk.Version()) {
+		if pins == nil && needsObjectStaging(yk.Version()) {
 			if err := checkUnpinnedPQState(yk); err != nil {
 				return nil, err
 			}

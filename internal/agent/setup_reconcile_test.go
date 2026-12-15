@@ -438,11 +438,23 @@ func TestReconcilePendingAndPrePinsLegacy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	card.infos[piv.SlotAuthentication] = reconcileInfo(key.Public(), piv.AlgorithmEC256)
+	card.version = piv.Version{Major: 5, Minor: 4, Patch: 2}
+	info := reconcileInfo(key.Public(), piv.AlgorithmEC256)
+	card.infos[legacy.Slot] = info
 	extra := slotConfig{Slot: reconcileRetired(t, 0x83), Name: "extra", Provider: "legacy", Purpose: PurposeSignature}
-	plan, err = planSetupReconciliation(card, card.serial, []setupSlot{reconcileSlot(extra, piv.AlgorithmEd25519)}, nil, nil)
+	plan, err = planSetupReconciliation(card, card.serial,
+		[]setupSlot{reconcileSlot(extra, 0)}, nil, nil)
 	if err != nil || len(plan.slots) != 1 || plan.slots[0] != defaultSlotConfig()[0] || !plan.changes[0].skip {
 		t.Fatalf("pre-pins Authentication identity was not retained: %+v, %v", plan, err)
+	}
+	b, err := newSetupBackup(card.serial, card.version)
+	mustSetup(t, err)
+	mustSetup(t, b.savePlan(setupState{}, plan))
+	saved := b.Keys[legacy.Slot.Key]
+	if saved == nil || !saved.KnownPolicy ||
+		saved.OldPolicy.PINPolicy != info.PINPolicy ||
+		saved.OldPolicy.TouchPolicy != info.TouchPolicy {
+		t.Fatal("checkpoint lost the retained Authentication key's policies")
 	}
 }
 

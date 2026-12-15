@@ -6,9 +6,10 @@ On one YubiKey 5 NFC running firmware **5.2.4**, replacing or deleting an
 earlier-created PIV data object can remove that object and then fail when a
 later-created object exceeds **2,805 content bytes**. 
 
-Setup uses **firmware before 5.3** as a conservative workaround boundary. The
-threshold was measured on 5.2.4: 5.2.4 has it while 5.4.3 does not. It's possible 5.3 does, 
-though a yubikey with 5.3 wasn't available for testing.
+Setup uses **firmware before 5.4.3** as a conservative workaround boundary.
+The defect was reproduced on 5.2.4 but not on the tested 5.4.3 device.
+A failed manifest replacement on 5.4.2 fits the same pattern, but the exact threshold has not been measured there.
+Slot metadata remains available from 5.3 onward.
 
 ### Minimal reproduction
 

@@ -288,7 +288,7 @@ Compared to yubikey-agent, Lugh:
 
 While it has more features, it's also considerably more code. Unfortunately, some of this is an inevitible consequence of software-hardware hybrid keys, or indeed PQ keys in general. 
 
-#### PIV enrollment on firmware before 5.3
+#### PIV enrollment on firmware before 5.4.3
 
 On the tested YubiKey 5.2.4, updating or removing a different PIV object after adding an object larger than 2805 bytes causes the Yubikey to crash. To work around the issue, when a user's requested change would run into the issue, we temporarily copy all 2805+ byte objects off, remove them from the yubikey, then re-add them all. To avoid loss of key material in the event of a crash (either of the yubikey or in the agent), all seeds are saved locally to `~/.ssh/lugh-piv-objects-<serial>` before removal begins.
 

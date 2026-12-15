@@ -68,8 +68,13 @@ type setupBackup struct {
 	IrisRetries       int
 }
 
-func firmwareBefore53(v piv.Version) bool {
-	return v.Major != 0 && (v.Major < 5 || v.Major == 5 && v.Minor < 3)
+// The large-object relocation failure also appears to affect 5.4.2.
+// The 5.3 cutoff for GET METADATA is independent of this workaround.
+func needsObjectStaging(v piv.Version) bool {
+	if v.Major != 5 {
+		return v.Major != 0 && v.Major < 5
+	}
+	return v.Minor < 4 || v.Minor == 4 && v.Patch < 3
 }
 
 func setupBackupPath(serial uint32) (string, error) {
@@ -82,7 +87,7 @@ func setupBackupPath(serial uint32) (string, error) {
 
 func findSetupBackup(card runtimeToken) (string, *setupBackup, error) {
 	version := card.Version()
-	if !firmwareBefore53(version) {
+	if !needsObjectStaging(version) {
 		return "", nil, nil
 	}
 	serial, err := card.Serial()
@@ -136,7 +141,8 @@ func loadSetupBackup(path string, serial uint32, version piv.Version) (*setupBac
 	if err != nil || sha256.Sum256(canonical) != want {
 		return nil, errors.New(setupMsgRecoveryChecksumMismatch)
 	}
-	if b.Version != 1 || serial == 0 || b.Serial != serial || b.Firmware != version || !firmwareBefore53(version) ||
+	if b.Version != 1 || serial == 0 || b.Serial != serial ||
+		b.Firmware != version || !needsObjectStaging(version) ||
 		len(b.Operation) != 32 || (b.Scope != "agent-only" && b.Scope != "all-piv") ||
 		b.Objects == nil || b.Controls == nil || b.Keys == nil || b.Seeds == nil {
 		return nil, errors.New(setupMsgRecoveryCardMismatch)
@@ -273,9 +279,9 @@ func setupRecoveryInstruction(path string) string {
 }
 
 // Only concrete enrollment inconsistencies call this helper. Healthy runtime
-// and all firmware >=5.3 have no local recovery-file dependency.
+// and unaffected firmware have no local recovery-file dependency.
 func setupRecoveryHint(card runtimeToken, cause error) error {
-	if !firmwareBefore53(card.Version()) {
+	if !needsObjectStaging(card.Version()) {
 		return cause
 	}
 	serial, err := card.Serial()

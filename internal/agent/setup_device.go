@@ -27,11 +27,10 @@ type setupDevice struct {
 	pin     []byte
 }
 
-// Only firmware before 5.3 runs object staging and lacks GET METADATA; its
-// Serial/attestation calls can clear PIN verification before PIN-protected
-// reads, while >=5.3 never calls verifyPIN.
+// Only staging needs to restore PIN verification after a reconnect or
+// after Serial/attestation on cards without GET METADATA.
 func (c *setupDevice) rememberPIN(pin []byte) {
-	if firmwareBefore53(c.Version()) {
+	if needsObjectStaging(c.Version()) {
 		clear(c.pin)
 		c.pin = bytes.Clone(pin)
 	}

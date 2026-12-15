@@ -621,8 +621,16 @@ func (p *setupPlanner) preserveUnselectedSlots() error {
 		pub, err := getCryptoPublicKey(p.yk, sc.Slot)
 		if err == nil {
 			if _, err := unpairedPublicKey(sc, pub); err == nil {
+				// Checkpoint the live key and its policies just like an explicitly
+				// selected slot. The public key alone cannot authorize staging.
+				state, err := p.stateFor(sc.Slot)
+				if err != nil {
+					return err
+				}
+				if !setupPublicEqual(state.info.PublicKey, pub) {
+					return fmt.Errorf(setupMsgUnselectedKeyChanged, sc.Slot)
+				}
 				p.plan.slots = append(p.plan.slots, sc)
-				p.states[sc.Slot.Key] = setupCardSlot{info: piv.KeyInfo{PublicKey: pub}, occupied: true}
 			}
 		} else if !errors.Is(err, piv.ErrNotFound) {
 			return fmt.Errorf(setupMsgCheckLegacyIdentity, err)

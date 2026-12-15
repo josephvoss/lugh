@@ -305,6 +305,19 @@ func diagnosticHybridObject(t *testing.T, pub crypto.PublicKey, owned bool) []by
 	return append(data, entry...)
 }
 
+func TestObjectStagingFirmware(t *testing.T) {
+	for v, want := range map[piv.Version]bool{
+		{Patch: 1}:                     false,
+		{Major: 5, Minor: 3}:           true,
+		{Major: 5, Minor: 4, Patch: 2}: true,
+		{Major: 5, Minor: 4, Patch: 3}: false,
+	} {
+		if needsObjectStaging(v) != want {
+			t.Errorf("firmware %v: want staging=%t", v, want)
+		}
+	}
+}
+
 func TestStagedHybridCannotFallBackToUpstreamP256(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	_, legacy := legacyAttestationFixture(t)
@@ -346,7 +359,8 @@ func TestStagedHybridCannotFallBackToUpstreamP256(t *testing.T) {
 		t.Fatalf("foreign object blocked runtime or caused mutation: %v", err)
 	}
 	mustSetup(t, os.WriteFile(path, []byte("corrupt checkpoint"), 0600))
-	card.version, card.serialErr = piv.Version{Major: 5, Minor: 3}, errors.New("serial must not be read")
+	card.version = piv.Version{Major: 5, Minor: 4, Patch: 3}
+	card.serialErr = errors.New("serial must not be read")
 	if path, b, err := findSetupBackup(card); err != nil || path != "" || b != nil || setupRecoveryHint(card, cause) != cause {
 		t.Fatalf("newer firmware consulted recovery: %v", err)
 	}

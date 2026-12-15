@@ -470,7 +470,7 @@ const (
 
 	setupMsgInventoryIncomplete               = "%s writable PIV object inventory incomplete: %w"
 	setupMsgInvalidInventoryScope             = "invalid inventory scope"
-	setupMsgStagingFirmwareOnly               = "object staging is only for firmware before 5.3"
+	setupMsgStagingFirmwareOnly               = "staging requires firmware <5.4.3"
 	setupMsgUnresolvedRecoveryExists          = "an unresolved setup recovery file already exists; rerun -setup"
 	setupMsgForeignAllocationOrderBeforeStage = "foreign allocation-order object; refusing setup before staging or key generation"
 	setupMsgFullInventoryDeclined             = "full PIV inventory declined; card objects unchanged"

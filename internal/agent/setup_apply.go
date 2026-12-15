@@ -135,7 +135,7 @@ func runSetupReconciliation(yk *setupDevice, slots []setupSlot, cfg parsedConfig
 	}
 	plan.confirmPendingRekey = pendingRekeyConfirmation(os.Stdout, confirmSetupReplacement)
 	var index *pqIndex
-	if firmwareBefore53(version) {
+	if needsObjectStaging(version) {
 		// Credential initialization precedes the recoverable object phase.
 		mgmt := authorize()
 		if err := yk.verifyPIN(); err != nil {

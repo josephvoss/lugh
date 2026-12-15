@@ -180,7 +180,7 @@ func setupCreatesOnlyObjects(values map[uint32]setupObjectValue, s setupState, p
 // confirm is injected so setup staging tests can stub interactive prompts.
 func prepareSetupObjects(card setupObjectCard, serial uint32, version piv.Version, s setupState, plan setupReconciliation,
 	confirm func(string) (bool, error)) (*setupObjects, error) {
-	if !firmwareBefore53(version) {
+	if !needsObjectStaging(version) {
 		return nil, errors.New(setupMsgStagingFirmwareOnly)
 	}
 	path, err := setupBackupPath(serial)

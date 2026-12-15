@@ -138,6 +138,16 @@ firmware, an inconsistency error may inspect it to provide the rerun instruction
 workaround policy does not use this file. Storage is bounded by current live data and one current recovery
 file, plus its atomic-save temporary replacement, rather than a history of rekeys.
 
+### Missing manifest without a checkpoint
+
+If setup left sealed seeds but no manifest, **do not reset PIV**.
+If you have a saved setup, resume it on the original computer with `lugh -setup` instead.
+
+Run `lugh -setup -recover-manifest=check` on a trusted computer with the original YAML (`-config FILE` if needed).
+This uses the PIN to verify all Lugh seeds against the live keys, certificates, policies and public shards without writing PIV objects or reading the management key.
+Compare the serial, slots, names and fingerprints with your records.
+Names come from the YAML, not the card.
+
 ## Shared Iris sealing key
 
 The [C2SP piv-data specification](https://github.com/C2SP/C2SP/blob/deaefb51e21f85c1ba769f423e1fcaf967602b9e/piv-data.md#sealing-key-storage)

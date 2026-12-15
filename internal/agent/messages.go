@@ -20,6 +20,9 @@ const cliUsageDetails = `
 	lugh -setup -config CONFIG
 		Provision the identities defined in the config file.
 
+	lugh -setup -recover-manifest=check [-config CONFIG]
+		Check a missing manifest with the original YAML and PIN (read-only).
+
   Dump:
 	lugh -dump
 		Show all public keys in the layout saved on the connected YubiKey
@@ -72,9 +75,13 @@ const (
 	cliHelpSetup      = "setup: configure a new YubiKey"
 	cliHelpDump       = "dump: show all public keys on the connected YubiKey"
 	cliHelpStorage    = "storage: show stored PIV bytes per key (firmware below 6)"
+	cliHelpRecovery   = "setup: check a missing enrollment manifest"
 	cliHelpVerify     = "verify: path to attestation certificate pairs"
 	cliHelpPublicKeys = "verify: path to OpenSSH public keys"
 	cliHelpQuiet      = "quiet: Don't send beep on alert."
+
+	cliRecoveryMode     = "-recover-manifest requires check"
+	cliRecoveryConflict = "-recover-manifest requires -setup without -l or reset"
 
 	cliStorageConflict        = "-storage cannot be combined with setup, dump, agent, config, or attestation verification options"
 	cliVerifyNeedsBothPaths   = "-verify-attestation and -public-keys must be used together"
@@ -93,6 +100,22 @@ const (
 	msgNoUsableSerial        = "YubiKey has no usable serial"
 	msgEmptySlotCertificate  = "slot %s returned an empty certificate"
 	msgHardwareBuildRequired = "on-token PQ requires the optional hardware-enabled build"
+)
+
+// Missing enrollment manifest recovery.
+const (
+	msgRecoveryConfig = "manifest recovery requires the original YAML " +
+		"with explicit identities for all retained keys and software hybrids"
+	msgRecoveryPresent = "refusing to overwrite an existing enrollment manifest"
+	msgRecoveryDevice  = "YubiKey %d: enter the PIN only on a trusted computer; " +
+		"it can read PQ seeds.\n"
+	msgRecoveryMismatch = "slot %s does not match the configured identity"
+	msgRecoveryShards   = "public shards do not match a single enrollment bank"
+	msgRecoveryIdentity = "  %02x  %q  %s  %s\n"
+	msgRecoveryVerified = "Verified %d identities, %d PQ seeds and public " +
+		"shards. Missing manifest: %#x (%d bytes).\n"
+	msgRecoveryCheckOnly = "Check only: no objects written. " +
+		"Verify the names and fingerprints against your records."
 )
 
 // Daemon and agent requests.
@@ -356,8 +379,10 @@ const (
 	setupMsgNonDefaultPIN              = "The PIN is no longer the default; an earlier setup may have changed it."
 	setupMsgGenerateKeyFailed          = "Could not generate the requested key in PIV slot %s: %v. Setup stopped without switching algorithms."
 
-	setupMsgReadSerial               = "reading YubiKey serial: %w"
-	setupMsgUntrackedPQSeeds         = "the YubiKey has sealed PQ seeds without enrollment metadata; refusing to replace its keys"
+	setupMsgReadSerial       = "reading YubiKey serial: %w"
+	setupMsgUntrackedPQSeeds = "the YubiKey has sealed PQ seeds " +
+		"without enrollment metadata; refusing to replace its keys. " +
+		"Use lugh -setup -recover-manifest=check with the original YAML"
 	setupMsgKEMConfigurationRequired = "generating KEM for %s requires the original or an explicit YAML configuration"
 	setupMsgAlreadyComplete          = "✅ Setup is already complete; no keys or enrollment metadata changed."
 	setupMsgExistingDevice           = "Existing device configuration detected."

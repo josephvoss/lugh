@@ -27,6 +27,7 @@ type recoveryTestToken struct {
 	setupObjectTestToken
 	verified        bool
 	serialAfterPIN  bool
+	managementRead  bool
 	failPublication bool
 	failCertificate bool
 	failDelete      bool
@@ -50,6 +51,9 @@ func (c *recoveryTestToken) Serial() (uint32, error) {
 }
 
 func (c *recoveryTestToken) ReadObject(tag uint32) ([]byte, error) {
+	if tag == 0x5fc109 {
+		c.managementRead = true
+	}
 	if tag == cardPQIrisObject && !c.verified {
 		return nil, cardStoreTestStatus(0x6982)
 	}

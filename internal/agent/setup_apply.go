@@ -18,13 +18,21 @@ type setupState struct {
 	store  *pqIndex
 }
 
-func loadSetupState(yk runtimeToken) (setupState, error) {
+func readSetupSerial(yk runtimeToken) (uint32, error) {
 	serial, err := yk.Serial()
 	if err != nil {
-		return setupState{}, fmt.Errorf(setupMsgReadSerial, err)
+		return 0, fmt.Errorf(setupMsgReadSerial, err)
 	}
 	if serial == 0 {
-		return setupState{}, errors.New(msgNoUsableSerial)
+		return 0, errors.New(msgNoUsableSerial)
+	}
+	return serial, nil
+}
+
+func loadSetupState(yk runtimeToken) (setupState, error) {
+	serial, err := readSetupSerial(yk)
+	if err != nil {
+		return setupState{}, err
 	}
 	s := setupState{serial: serial}
 	s.pins, err = readEnrollmentPinsForSetup(yk, serial, true)
@@ -40,7 +48,43 @@ func loadSetupState(yk runtimeToken) (setupState, error) {
 	return s, nil
 }
 
-func runSetupReconciliation(yk *setupDevice, slots []setupSlot, cfg parsedConfig, hasConfigFile bool) error {
+func runSetup(yk *setupDevice, path string, explicit bool,
+	recovery string) error {
+	// Only ordinary setup may resume a saved operation, before loading YAML.
+	if recovery == "" {
+		if resumed, err := resumeSetup(yk); err != nil || resumed {
+			return err
+		}
+	}
+	cfg, hasConfigFile, err := loadCLIConfig(path, explicit)
+	if err != nil {
+		return fmt.Errorf("%s %w", cliConfigLoadFailed, err)
+	}
+	if recovery != "" && !cfg.ExplicitSlots {
+		return errors.New(msgRecoveryConfig)
+	}
+	selected, err := selectSetupSlots(yk.YubiKey, cfg)
+	if err != nil {
+		return err
+	}
+	slots, err := preflightSetup(yk.Version(), selected)
+	if err != nil {
+		return err
+	}
+	if recovery != "" {
+		verifyPIN := func() error { return promptPIVPIN(yk.YubiKey) }
+		return recoverManifest(yk, slots, os.Stdout, verifyPIN)
+	}
+	if !cfg.ExplicitSlots {
+		for i := range slots {
+			slots[i].keepPolicy = true
+		}
+	}
+	return runSetupReconciliation(yk, slots, cfg, hasConfigFile)
+}
+
+func runSetupReconciliation(yk *setupDevice, slots []setupSlot,
+	cfg parsedConfig, hasConfigFile bool) error {
 	s, err := loadSetupState(yk)
 	if err != nil {
 		return err
@@ -95,7 +139,8 @@ func runSetupReconciliation(yk *setupDevice, slots []setupSlot, cfg parsedConfig
 		return err
 	}
 	printSetupChanges(os.Stdout, plan.changes, s.pins, hasConfigFile)
-	if !cfg.ExplicitSlots && s.pins == nil && len(slots) > 1 && slots[0].slotConfig == upstreamLegacySlot {
+	if !cfg.ExplicitSlots && s.pins == nil && len(slots) > 1 &&
+		slots[0].slotConfig == upstreamLegacySlot {
 		if err := confirmUpstreamUpgrade(); err != nil {
 			return err
 		}

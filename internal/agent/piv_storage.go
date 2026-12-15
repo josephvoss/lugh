@@ -47,16 +47,20 @@ func runPIVStorage() error {
 	}
 	err = printPIVStorage(os.Stdout, yk, func() error {
 		protectPQMemory()
-		fmt.Fprint(os.Stderr, msgPIVStoragePINPrompt)
-		pin, err := term.ReadPassword(int(os.Stdin.Fd()))
-		fmt.Fprintln(os.Stderr)
-		defer clear(pin)
-		if err != nil {
-			return fmt.Errorf(msgPIVStorageReadPIN, err)
-		}
-		return yk.VerifyPIN(string(pin))
+		return promptPIVPIN(yk)
 	})
 	return errors.Join(err, yk.Close())
+}
+
+func promptPIVPIN(yk *piv.YubiKey) error {
+	fmt.Fprint(os.Stderr, msgPIVStoragePINPrompt)
+	pin, err := term.ReadPassword(int(os.Stdin.Fd()))
+	fmt.Fprintln(os.Stderr)
+	defer clear(pin)
+	if err != nil {
+		return fmt.Errorf(msgPIVStorageReadPIN, err)
+	}
+	return yk.VerifyPIN(string(pin))
 }
 
 // verifyPIN is a callback so PIN prompts wait for protected reads and tests can stub them.

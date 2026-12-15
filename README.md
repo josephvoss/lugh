@@ -65,7 +65,9 @@ This is the default build. The classical key is generated on the YubiKey, as alw
 
 Everything the agent needs is stored on the YubiKey, so to use it on another machine, just plug it in.
 
-Software hybrids are implemented in accordance with the [C2SP piv-hybrid specification](https://github.com/C2SP/C2SP/pull/402). 
+Software hybrids are implemented in accordance with the [C2SP piv-hybrid specification](https://github.com/C2SP/C2SP/pull/402).
+
+If setup reports sealed PQ seeds without enrollment metadata, use `lugh -setup -recover-manifest=check` with the original YAML to [check the missing manifest](docs/piv-object-relocation.md#missing-manifest-without-a-checkpoint) without writing PIV objects.
 
 ### Hardware mode (beta keys)
 

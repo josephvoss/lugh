@@ -85,6 +85,20 @@ func setupBackupPath(serial uint32) (string, error) {
 	return filepath.Join(home, ".ssh", fmt.Sprintf("lugh-piv-objects-%d", serial)), nil
 }
 
+// Neither new staging nor manifest-only repair may bypass a saved operation.
+func unusedSetupBackupPath(serial uint32) (string, error) {
+	path, err := setupBackupPath(serial)
+	if err != nil {
+		return "", err
+	}
+	if _, err := os.Lstat(path); err == nil {
+		return "", errors.New(setupMsgUnresolvedRecoveryExists)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
+	return path, nil
+}
+
 func findSetupBackup(card runtimeToken) (string, *setupBackup, error) {
 	version := card.Version()
 	if !needsObjectStaging(version) {

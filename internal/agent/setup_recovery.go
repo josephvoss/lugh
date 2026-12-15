@@ -64,8 +64,8 @@ func readPendingSetupPQObject(yk runtimeToken, card pqObjectReader, s setupState
 	return obj, nil
 }
 
-// Inventory owned seeds before authorization. Without a manifest, only
-// republishing a single existing hybrid identity is safe.
+// Ordinary setup can infer at most one hybrid without a manifest. Explicit
+// manifest recovery verifies the full layout without entering setup apply.
 func preparePendingSetupRecovery(yk runtimeToken, s setupState, plan *setupReconciliation) error {
 	if s.pins != nil && !s.pins.Pending {
 		return nil

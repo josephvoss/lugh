@@ -82,6 +82,7 @@ func Run() {
 	setupFlag := flag.Bool("setup", false, cliHelpSetup)
 	dumpFlag := flag.Bool("dump", false, cliHelpDump)
 	storageFlag := flag.Bool("storage", false, cliHelpStorage)
+	recovery := flag.String("recover-manifest", "", cliHelpRecovery)
 	verifyPath := flag.String("verify-attestation", "", cliHelpVerify)
 	publicKeysPath := flag.String("public-keys", "", cliHelpPublicKeys)
 	quietFlag := flag.Bool("q", false, cliHelpQuiet)
@@ -95,6 +96,14 @@ func Run() {
 	visited := make(map[string]bool)
 	flag.Visit(func(f *flag.Flag) { visited[f.Name] = true })
 	verifyRequested := visited["verify-attestation"] || visited["public-keys"]
+	if visited["recover-manifest"] {
+		if *recovery != "check" {
+			log.Fatal(cliRecoveryMode)
+		}
+		if !*setupFlag || visited["l"] || visited["really-delete-all-piv-keys"] {
+			log.Fatal(cliRecoveryConflict)
+		}
+	}
 	if *storageFlag && (verifyRequested || *setupFlag || *dumpFlag || visited["l"] || visited["config"]) {
 		log.Fatal(cliStorageConflict)
 	}
@@ -192,33 +201,14 @@ func Run() {
 			wslDetachLastConnectedBusID()
 			os.Exit(1)
 		}
-		defer card.Close()
-		if recovered, err := resumeSetup(card); err != nil {
-			card.Close()
-			log.Fatal(err)
-		} else if recovered {
-			return
+		if *recovery != "" && memoryErr != nil {
+			log.Printf(daemonSwapWarning, memoryErr)
 		}
-		cfg, hasConfigFile, err := loadCLIConfig(*configPath, visited["config"])
-		if err != nil {
-			card.Close()
-			log.Fatalln(cliConfigLoadFailed, err)
-		}
-		selected, err := selectSetupSlots(yk, cfg)
-		if err != nil {
-			log.Fatal(err)
-		}
-		plan, err := preflightSetup(yk.Version(), selected)
-		if err != nil {
-			log.Fatalln(err)
-		}
-		if !cfg.ExplicitSlots {
-			for i := range plan {
-				plan[i].keepPolicy = true
+		err := runSetup(card, *configPath, visited["config"], *recovery)
+		if err := errors.Join(err, card.Close()); err != nil {
+			if isPINBlocked(err) {
+				printPINLockout(os.Stderr)
 			}
-		}
-		if err := runSetupReconciliation(card, plan, cfg, hasConfigFile); err != nil {
-			card.Close()
 			log.Fatal(err)
 		}
 	} else {

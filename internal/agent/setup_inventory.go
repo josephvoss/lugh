@@ -183,15 +183,9 @@ func prepareSetupObjects(card setupObjectCard, serial uint32, version piv.Versio
 	if !needsObjectStaging(version) {
 		return nil, errors.New(setupMsgStagingFirmwareOnly)
 	}
-	path, err := setupBackupPath(serial)
+	path, err := unusedSetupBackupPath(serial)
 	if err != nil {
 		return nil, err
-	}
-	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
-		if err != nil {
-			return nil, err
-		}
-		return nil, errors.New(setupMsgUnresolvedRecoveryExists)
 	}
 	b, err := newSetupBackup(serial, version)
 	if err != nil {

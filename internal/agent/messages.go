@@ -22,6 +22,8 @@ const cliUsageDetails = `
 
 	lugh -setup -recover-manifest=check [-config CONFIG]
 		Check a missing manifest with the original YAML and PIN (read-only).
+	lugh -setup -recover-manifest=write [-config CONFIG]
+		Repeat the checks and ask before creating only the missing manifest.
 
   Dump:
 	lugh -dump
@@ -75,12 +77,12 @@ const (
 	cliHelpSetup      = "setup: configure a new YubiKey"
 	cliHelpDump       = "dump: show all public keys on the connected YubiKey"
 	cliHelpStorage    = "storage: show stored PIV bytes per key (firmware below 6)"
-	cliHelpRecovery   = "setup: check a missing enrollment manifest"
+	cliHelpRecovery   = "setup: check or restore a missing enrollment manifest"
 	cliHelpVerify     = "verify: path to attestation certificate pairs"
 	cliHelpPublicKeys = "verify: path to OpenSSH public keys"
 	cliHelpQuiet      = "quiet: Don't send beep on alert."
 
-	cliRecoveryMode     = "-recover-manifest requires check"
+	cliRecoveryMode     = "-recover-manifest requires check or write"
 	cliRecoveryConflict = "-recover-manifest requires -setup without -l or reset"
 
 	cliStorageConflict        = "-storage cannot be combined with setup, dump, agent, config, or attestation verification options"
@@ -115,7 +117,13 @@ const (
 	msgRecoveryVerified = "Verified %d identities, %d PQ seeds and public " +
 		"shards. Missing manifest: %#x (%d bytes).\n"
 	msgRecoveryCheckOnly = "Check only: no objects written. " +
-		"Verify the names and fingerprints against your records."
+		"Verify the names and fingerprints against your records before " +
+		"using lugh -setup -recover-manifest=write with the same config."
+	promptRecoveryManifest = "Check the slot names and fingerprints above. " +
+		"Create only the missing public enrollment manifest? [y/N]: "
+	msgRecoveryDeclined = "recovery declined; no objects written"
+	msgRecoveryChanged  = "enrollment changed during confirmation; no writes"
+	msgRecoveryComplete = "Created and verified the public enrollment manifest."
 )
 
 // Daemon and agent requests.

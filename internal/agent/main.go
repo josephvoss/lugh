@@ -97,7 +97,7 @@ func Run() {
 	flag.Visit(func(f *flag.Flag) { visited[f.Name] = true })
 	verifyRequested := visited["verify-attestation"] || visited["public-keys"]
 	if visited["recover-manifest"] {
-		if *recovery != "check" {
+		if *recovery != "check" && *recovery != "write" {
 			log.Fatal(cliRecoveryMode)
 		}
 		if !*setupFlag || visited["l"] || visited["really-delete-all-piv-keys"] {

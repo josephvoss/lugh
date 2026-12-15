@@ -73,7 +73,11 @@ func runSetup(yk *setupDevice, path string, explicit bool,
 	}
 	if recovery != "" {
 		verifyPIN := func() error { return promptPIVPIN(yk.YubiKey) }
-		return recoverManifest(yk, slots, os.Stdout, verifyPIN)
+		var confirm func(string) (bool, error)
+		if recovery == "write" {
+			confirm = setupConfirm
+		}
+		return recoverManifest(yk, slots, os.Stdout, verifyPIN, confirm)
 	}
 	if !cfg.ExplicitSlots {
 		for i := range slots {

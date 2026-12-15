@@ -15,9 +15,12 @@ type manifestReader interface {
 	pqObjectReader
 }
 
-// Do not authorize setup or stage any objects.
-func recoverManifest(card manifestReader, slots []setupSlot,
-	out io.Writer, verifyPIN func() error) error {
+// A nil confirmation callback means check only, including seed verification.
+func recoverManifest(card interface {
+	manifestReader
+	pqObjectCard
+}, slots []setupSlot, out io.Writer, verifyPIN func() error,
+	confirm func(string) (bool, error)) error {
 	serial, err := readSetupSerial(card)
 	if err != nil {
 		return err
@@ -25,14 +28,10 @@ func recoverManifest(card manifestReader, slots []setupSlot,
 	if err := requireMissingManifest(card, serial); err != nil {
 		return err
 	}
-	plan, err := planSetupReconciliation(card, serial, slots, nil, nil)
-	if err != nil {
-		return err
-	}
 	if _, err := fmt.Fprintf(out, msgRecoveryDevice, serial); err != nil {
 		return err
 	}
-	pins, root, err := checkManifestRecovery(card, serial, plan, verifyPIN)
+	pins, root, err := checkManifestRecovery(card, serial, slots, verifyPIN)
 	if err != nil {
 		return err
 	}
@@ -46,7 +45,56 @@ func recoverManifest(card manifestReader, slots []setupSlot,
 		len(pins.Records), cardManifestObject, len(root)); err != nil {
 		return err
 	}
-	_, err = fmt.Fprintln(out, msgRecoveryCheckOnly)
+	if confirm == nil {
+		_, err := fmt.Fprintln(out, msgRecoveryCheckOnly)
+		return err
+	}
+	ok, err := confirm(promptRecoveryManifest)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return errors.New(msgRecoveryDeclined)
+	}
+
+	// Replan from live keys after confirmation. On older cards attestation
+	// can clear PIN verification, so prompt again rather than save the PIN.
+	if supportsKeyInfo(card) {
+		verifyPIN = nil
+	}
+	_, current, err := checkManifestRecovery(card, serial, slots, verifyPIN)
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(root, current) {
+		return errors.New(msgRecoveryChanged)
+	}
+
+	// Never probe for default credentials or initialize missing metadata.
+	data, err := card.ReadObject(0x5fc109)
+	defer clear(data)
+	if err != nil {
+		return fmt.Errorf(setupMsgReadObject, 0x5fc109, err)
+	}
+	mgmt, err := setupManagementKey(data)
+	if err != nil {
+		return err
+	}
+	defer clear(mgmt)
+
+	// PUT DATA can replace an existing object. Require absence right up
+	// to the single write.
+	if err := requireMissingManifest(card, serial); err != nil {
+		return err
+	}
+	err = writeCardManifestObject(card, mgmt, cardManifestObject, root)
+	if err != nil {
+		return err
+	}
+	if err := verifyPublishedEnrollment(card, pins); err != nil {
+		return err
+	}
+	_, err = fmt.Fprintln(out, msgRecoveryComplete)
 	return err
 }
 
@@ -69,8 +117,11 @@ func requireMissingManifest(card manifestReader, serial uint32) error {
 // Accept only explicit keeps and adoptions, not the planner's implicit
 // legacy Authentication key.
 func checkManifestRecovery(card manifestReader, serial uint32,
-	plan setupReconciliation, verifyPIN func() error) (
-	*enrollmentPins, []byte, error) {
+	slots []setupSlot, verifyPIN func() error) (*enrollmentPins, []byte, error) {
+	plan, err := planSetupReconciliation(card, serial, slots, nil, nil)
+	if err != nil {
+		return nil, nil, err
+	}
 	index := &pqIndex{Serial: serial}
 	kept := 0
 	for _, c := range plan.changes {
@@ -100,7 +151,7 @@ func checkManifestRecovery(card manifestReader, serial uint32,
 		return nil, nil, errors.New(msgRecoveryConfig)
 	}
 	info := splitKeyInfo(card, serial)
-	err := validateSplitEnrollment(index, serial, plan.slots, info)
+	err = validateSplitEnrollment(index, serial, plan.slots, info)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -112,8 +163,10 @@ func checkManifestRecovery(card manifestReader, serial uint32,
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := verifyPIN(); err != nil {
-		return nil, nil, err
+	if verifyPIN != nil {
+		if err := verifyPIN(); err != nil {
+			return nil, nil, err
+		}
 	}
 	if err := verifyRecoverySeeds(card, plan, index); err != nil {
 		return nil, nil, err

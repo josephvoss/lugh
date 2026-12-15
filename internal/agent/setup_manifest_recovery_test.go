@@ -8,6 +8,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -37,24 +38,28 @@ func lostManifest(t *testing.T) (*recoveryTestToken, parsedConfig, []byte) {
 	recoveryTestEnroll(t, card, cfg.Slots)
 	root := card.objects[cardManifestObject]
 	delete(card.objects, cardManifestObject)
+	card.objects[0x5fc109] = append([]byte{0x88, 26, 0x89, 24},
+		bytes.Repeat([]byte{7}, 24)...)
 	card.writes = nil
 	return card, cfg, root
 }
 
 func (c *recoveryTestToken) recover(cfg parsedConfig, out io.Writer,
-	verifyPIN func() error) error {
+	verifyPIN func() error, confirm func(string) (bool, error)) error {
 	slots, err := preflightSetup(c.version, cfg.Slots)
 	if err != nil {
 		return err
 	}
-	return recoverManifest(c, slots, out, verifyPIN)
+	return recoverManifest(c, slots, out, verifyPIN, confirm)
 }
 
 func TestManifestRecoveryRequiresConfig(t *testing.T) {
 	// -config= must stop before checkpoint resume or implicit slot selection.
-	err := runSetup(&setupDevice{}, "", true, "check")
-	if err == nil || err.Error() != msgRecoveryConfig {
-		t.Fatalf("expected explicit config error, got %v", err)
+	for _, mode := range []string{"check", "write"} {
+		err := runSetup(&setupDevice{}, "", true, mode)
+		if err == nil || err.Error() != msgRecoveryConfig {
+			t.Fatalf("%s: expected explicit config error, got %v", mode, err)
+		}
 	}
 }
 
@@ -78,7 +83,7 @@ func TestManifestRecoveryCheck(t *testing.T) {
 	card, cfg, _ := lostManifest(t)
 	before := card.snapshotObjects()
 	var report bytes.Buffer
-	mustSetup(t, card.recover(cfg, &report, card.unlock))
+	mustSetup(t, card.recover(cfg, &report, card.unlock, nil))
 	pub, err := ssh.NewPublicKey(card.infos[piv.SlotAuthentication].PublicKey)
 	mustSetup(t, err)
 	if !card.verified || card.managementRead || len(card.writes) != 0 ||
@@ -107,7 +112,7 @@ func TestManifestRecoveryRefusesExistingManifest(t *testing.T) {
 	card.infoErrors = map[piv.Slot]error{
 		piv.SlotAuthentication: io.ErrUnexpectedEOF,
 	}
-	err := card.recover(cfg, io.Discard, card.unlock)
+	err := card.recover(cfg, io.Discard, card.unlock, nil)
 	if err == nil || err.Error() != msgRecoveryPresent ||
 		card.verified || card.managementRead || len(card.writes) != 0 {
 		t.Fatalf("expected manifest refusal before slot inspection, got %v", err)
@@ -152,9 +157,91 @@ func TestManifestRecoveryRefusesUnsafeLayouts(t *testing.T) {
 				mustSetup(t, os.MkdirAll(filepath.Dir(path), 0700))
 				mustSetup(t, os.WriteFile(path, []byte("unfinished"), 0600))
 			}
-			err := card.recover(cfg, io.Discard, card.unlock)
+			confirm := func(string) (bool, error) {
+				t.Fatal("offered to write an unsafe layout")
+				return false, nil
+			}
+			err := card.recover(cfg, io.Discard, card.unlock, confirm)
 			if err == nil || card.managementRead || len(card.writes) != 0 {
 				t.Fatalf("unsafe recovery: writes %x, err %v", card.writes, err)
+			}
+		})
+	}
+}
+
+func TestManifestRecoveryWrite(t *testing.T) {
+	card, cfg, root := lostManifest(t)
+	want := card.snapshotObjects()
+	want[cardManifestObject] = root
+	certs, generations := maps.Clone(card.certs), card.generations
+	approve := func(string) (bool, error) {
+		if !card.verified || card.managementRead || len(card.writes) != 0 {
+			t.Fatal("confirmation out of order")
+		}
+		return true, nil
+	}
+	mustSetup(t, card.recover(cfg, io.Discard, card.unlock, approve))
+	if !slices.Equal(card.writes, []uint32{cardManifestObject}) ||
+		!maps.EqualFunc(want, card.objects, bytes.Equal) ||
+		!maps.Equal(certs, card.certs) || card.generations != generations ||
+		card.serialAfterPIN {
+		t.Fatalf("did not restore only the original manifest: %x", card.writes)
+	}
+	checkNoStaging(t)
+
+	card.verified = false
+	slots, err := resolveRuntimeSlots(card, parsedConfig{})
+	mustSetup(t, err)
+	if len(slots) != 3 {
+		t.Fatalf("recovered %d identities, want 3", len(slots))
+	}
+	_, err = resolveRuntimeSlots(card, cfg)
+	mustSetup(t, err)
+}
+
+func TestManifestRecoveryAuthorization(t *testing.T) {
+	for _, mode := range []string{"wrong PIN", "decline", "no terminal",
+		"new root", "changed shard", "changed seed", "changed policy",
+		"bad management key", "write failed"} {
+		t.Run(mode, func(t *testing.T) {
+			card, cfg, root := lostManifest(t)
+			err := card.recover(cfg, io.Discard, func() error {
+				if mode == "wrong PIN" {
+					return errors.New("PIN rejected")
+				}
+				return card.unlock()
+			}, func(string) (bool, error) {
+				switch mode {
+				case "wrong PIN":
+					t.Fatal("asked for approval after failed PIN verification")
+				case "decline":
+					return false, nil
+				case "no terminal":
+					return false, io.EOF
+				case "new root":
+					card.objects[cardManifestObject] = root
+				case "changed shard":
+					card.objects[cardManifestBank1][0]++
+				case "changed seed":
+					delete(card.objects, cardPQDataTag(0x95))
+				case "changed policy":
+					slot := cfg.Slots[2].Slot
+					info := card.infos[slot]
+					info.TouchPolicy = piv.TouchPolicyNever
+					card.infos[slot] = info
+				case "bad management key":
+					delete(card.objects, 0x5fc109)
+				case "write failed":
+					card.failPublication = true
+				}
+				return true, nil
+			})
+			var want []uint32
+			if mode == "write failed" {
+				want = []uint32{cardManifestObject}
+			}
+			if err == nil || !slices.Equal(card.writes, want) {
+				t.Fatalf("unexpected writes %x, err %v", card.writes, err)
 			}
 		})
 	}

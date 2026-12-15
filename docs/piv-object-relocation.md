@@ -148,6 +148,11 @@ This uses the PIN to verify all Lugh seeds against the live keys, certificates, 
 Compare the serial, slots, names and fingerprints with your records.
 Names come from the YAML, not the card.
 
+If everything matches, run `lugh -setup -recover-manifest=write` with the same YAML.
+Lugh asks for confirmation (default **No**), rechecks the layout, then creates and verifies only the missing manifest (`0x5FA200`).
+Firmware before 5.3 may require a second PIN prompt after slot attestation.
+Neither mode resumes a checkpoint, stages objects or generates keys.
+
 ## Shared Iris sealing key
 
 The [C2SP piv-data specification](https://github.com/C2SP/C2SP/blob/deaefb51e21f85c1ba769f423e1fcaf967602b9e/piv-data.md#sealing-key-storage)
